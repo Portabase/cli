@@ -14,6 +14,7 @@ from engines.mysql import MySqlEngine
 from engines.postgresql import PostgresClusterEngine, PostgresEngine
 from engines.redis import RedisEngine
 from engines.sqlite import SqliteEngine
+from engines.supabase import SupabaseEngine
 from engines.valkey import ValkeyEngine
 
 
@@ -58,6 +59,7 @@ ALL = (
     RedisEngine(),
     ValkeyEngine(),
     MssqlEngine(),
+    SupabaseEngine(),
     DockerVolumeEngine(),
     FilesEngine(),
 )
