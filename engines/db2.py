@@ -32,9 +32,10 @@ class Db2Engine(DbEngine):
     has_modes = False
     label_default = "IBM Db2"
     warning = (
-        "The agent backs up Db2 with the db2 command line of the Db2 server: run "
-        "this agent on the Db2 server itself (native binary, as root or as the "
-        "instance owner). Requires agent 1.29.0 or later."
+        "The agent backs up Db2 with the db2 command line of the Db2 server itself, "
+        "so the Docker agent this CLI starts cannot back it up: copy the generated "
+        "databases.json entry to an agent installed natively on the Db2 server (as "
+        "root or as the instance owner). Requires agent 1.29.0 or later."
     )
 
     def fields_existing(self) -> list[Field]:
