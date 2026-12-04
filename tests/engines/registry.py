@@ -15,6 +15,7 @@ EXPECTED = [
     "redis",
     "valkey",
     "mssql",
+    "db2",
     "supabase",
     "docker-volume",
     "files",

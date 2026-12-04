@@ -4,6 +4,7 @@ from collections.abc import Iterable, Iterator
 
 from core.errors import ValidationError
 from engines.base import DbEngine
+from engines.db2 import Db2Engine
 from engines.docker_volume import DockerVolumeEngine
 from engines.files import FilesEngine
 from engines.firebird import FirebirdEngine
@@ -59,6 +60,7 @@ ALL = (
     RedisEngine(),
     ValkeyEngine(),
     MssqlEngine(),
+    Db2Engine(),
     SupabaseEngine(),
     DockerVolumeEngine(),
     FilesEngine(),
