@@ -16,7 +16,7 @@ from ui.form import Form
 CLUSTER = registry.get("postgresql-cluster")
 HEALTH = {"interval": "10s", "timeout": "5s", "retries": 5}
 FORM = Form(cast(Prompt, None), non_interactive=True)
-PHYSICAL = {"method": "physical", "full_every_days": 7}
+PHYSICAL = {"method": "physical", "full_every_days": 7, "ssl_mode": "disable"}
 
 
 def attributes():
@@ -83,12 +83,16 @@ def fields():
         ("port", "int", 5432),
         ("database", "text", None),
         ("username", "text", None),
-        ("password", "secret", None),
+        ("password", "secret", ""),
     ]
     assert CLUSTER.fields_new() == []
     assert field_specs(CLUSTER.option_fields()) == [
         ("method", "choice", "archive"),
         ("full_every_days", "int", 7),
+        ("ssl_mode", "choice", "disable"),
+        ("ssl_root_cert", "text", None),
+        ("ssl_cert", "text", ""),
+        ("ssl_key", "text", None),
     ]
     assert CLUSTER.option_fields()[0].choices == ("archive", "physical")
 
