@@ -104,7 +104,9 @@ class Rendered:
         return f"${{{self.spec.env_prefix}_{suffix}}}"
 
 
-def encrypt(plain: bytes, key: bytes, chunk_size: int = 4) -> bytes:
+def encrypt(
+    plain: bytes, key: bytes, chunk_size: int = 4, kid: str | None = None
+) -> bytes:
     """Build a .enc file the way the Portabase agent writes one."""
     base_nonce = os.urandom(8)
     header = {
@@ -112,6 +114,8 @@ def encrypt(plain: bytes, key: bytes, chunk_size: int = 4) -> bytes:
         "base_nonce": list(base_nonce),
         "chunk_size": chunk_size,
     }
+    if kid is not None:
+        header["kid"] = kid
     out = json.dumps(header).encode() + b"\n"
     for index, start in enumerate(range(0, len(plain), chunk_size)):
         nonce = base_nonce + struct.pack(">I", index)
