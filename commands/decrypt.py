@@ -47,7 +47,7 @@ class DecryptCommand(Command):
             typer.Option(
                 "--key",
                 "-k",
-                help="Key file: master_key.bin or backup_root_key.bin. Defaults to ./master_key.bin",
+                help="Key file: master_key.bin, legacy_master_key.bin, a database backup key or backup_root_key.bin. Defaults to ./master_key.bin",
             ),
         ] = None,
         edge_key: Annotated[

@@ -55,6 +55,12 @@ def load_master_key(key_path: Path | None) -> bytes:
     )
 
 
+def candidate_keys(key: bytes, kid: str | None) -> list[bytes]:
+    if not kid or not kid.startswith("db:"):
+        return [key]
+    return [key, file_key(key, kid)]
+
+
 def file_key(key: bytes, kid: str | None) -> bytes:
     if not kid or not kid.startswith("db:"):
         return key
@@ -112,7 +118,7 @@ def decrypt_enc_file(enc_path: Path, out_path: Path, key: bytes) -> None:
     try:
         with open(enc_path, "rb") as src:
             base_nonce, chunk_size, kid = _read_header(src)
-            key = file_key(key, kid)
+            keys = candidate_keys(key, kid)
             max_ciphertext = chunk_size + _TAG_LEN
 
             out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -145,21 +151,28 @@ def decrypt_enc_file(enc_path: Path, out_path: Path, key: bytes) -> None:
                         )
 
                     nonce = base_nonce + struct.pack(">I", chunk_index)
-                    cipher = AES.new(key, AES.MODE_GCM, nonce=nonce)
-                    try:
-                        plaintext = cipher.decrypt_and_verify(
-                            ciphertext[:-_TAG_LEN], ciphertext[-_TAG_LEN:]
-                        )
-                    except ValueError as exc:
+                    plaintext = None
+                    for candidate in keys:
+                        cipher = AES.new(candidate, AES.MODE_GCM, nonce=nonce)
+                        try:
+                            plaintext = cipher.decrypt_and_verify(
+                                ciphertext[:-_TAG_LEN], ciphertext[-_TAG_LEN:]
+                            )
+                        except ValueError:
+                            continue
+                        keys = [candidate]
+                        break
+                    if plaintext is None:
                         if chunk_index == 0 and kid and kid.startswith("db:"):
                             raise DecryptionError(
                                 "This file is encrypted with a database backup key: "
-                                "use backup_root_key.bin as --key."
-                            ) from exc
+                                "use that database backup key or backup_root_key.bin "
+                                "as --key."
+                            )
                         raise DecryptionError(
                             f"Authentication failed on chunk {chunk_index} "
                             "(wrong key or corrupt data)."
-                        ) from exc
+                        )
 
                     del ciphertext
                     for start in range(0, len(plaintext), _WRITE_SLICE):

@@ -7,6 +7,7 @@ import pytest
 
 from core.crypto import (
     DecryptionError,
+    candidate_keys,
     decrypt_enc_file,
     default_output_for,
     file_key,
@@ -158,12 +159,24 @@ def decrypt_kid_file_with_backup_root(paths):
     assert out.read_bytes() == b"database key data"
 
 
-def decrypt_kid_file_with_another_key_names_the_backup_root(paths):
+def candidate_keys_for_db_kid_tries_raw_then_root():
+    assert candidate_keys(ROOT_BACKUP, f"db:{GID}") == [ROOT_BACKUP, DATABASE_KEY]
+    assert candidate_keys(KEY, None) == [KEY]
+
+
+def decrypt_kid_file_with_database_key(paths):
+    enc, out = paths
+    enc.write_bytes(encrypt(b"database key data", DATABASE_KEY, kid=f"db:{GID}"))
+    decrypt_enc_file(enc, out, DATABASE_KEY)
+    assert out.read_bytes() == b"database key data"
+
+
+def decrypt_kid_file_with_another_key_names_both_options(paths):
     enc, out = paths
     enc.write_bytes(encrypt(b"database key data", DATABASE_KEY, kid=f"db:{GID}"))
     with pytest.raises(
         DecryptionError,
-        match="encrypted with a database backup key: use backup_root_key.bin",
+        match="use that database backup key or backup_root_key.bin",
     ):
         decrypt_enc_file(enc, out, KEY)
 
