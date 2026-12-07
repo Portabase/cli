@@ -11,6 +11,7 @@ from core.crypto import (
     DecryptionError,
     decrypt_enc_file,
     default_output_for,
+    key_from_edge_key,
     load_master_key,
 )
 from core.errors import ConfigError, ValidationError
@@ -44,14 +45,28 @@ class DecryptCommand(Command):
         key: Annotated[
             Path | None,
             typer.Option(
-                "--key", "-k", help="Master key file. Defaults to ./master_key.bin"
+                "--key",
+                "-k",
+                help="Key file: master_key.bin, legacy_master_key.bin, a database backup key or backup_root_key.bin. Defaults to ./master_key.bin",
+            ),
+        ] = None,
+        edge_key: Annotated[
+            str | None,
+            typer.Option(
+                "--edge-key", help="Edge key of the agent that made the backup."
             ),
         ] = None,
     ) -> None:
         input_path = input_path.resolve()
         if not input_path.exists():
             raise ConfigError(f"Input path not found: {input_path}")
-        master_key = load_master_key(key.resolve() if key else None)
+        if key and edge_key:
+            raise ValidationError("Use either --key or --edge-key, not both.")
+        master_key = (
+            key_from_edge_key(edge_key)
+            if edge_key
+            else load_master_key(key.resolve() if key else None)
+        )
         if input_path.is_dir():
             self._folder(input_path, output_path, master_key)
         else:

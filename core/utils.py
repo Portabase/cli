@@ -43,7 +43,7 @@ def slugify_project_name(value: str, fallback: str = "portabase") -> str:
     return slug or fallback
 
 
-def validate_edge_key(key: str) -> bool:
+def decode_edge_key(key: str) -> dict | None:
     try:
         try:
             decoded_bytes = base64.b64decode(key, validate=True)
@@ -53,11 +53,15 @@ def validate_edge_key(key: str) -> bool:
             try:
                 data = json.loads(key)
             except json.JSONDecodeError:
-                return False
+                return None
 
         required_fields = ["serverUrl", "agentId", "masterKeyB64"]
-        return isinstance(data, dict) and all(
-            field in data for field in required_fields
-        )
+        if isinstance(data, dict) and all(field in data for field in required_fields):
+            return data
+        return None
     except TypeError:
-        return False
+        return None
+
+
+def validate_edge_key(key: str) -> bool:
+    return decode_edge_key(key) is not None

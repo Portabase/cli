@@ -7,8 +7,11 @@ import pytest
 
 from core.crypto import (
     DecryptionError,
+    candidate_keys,
     decrypt_enc_file,
     default_output_for,
+    file_key,
+    key_from_edge_key,
     load_master_key,
 )
 from tests.support import encrypt
@@ -133,3 +136,64 @@ def default_output_name(tmp_path, name, expected):
 
 def decryption_error_exit_code():
     assert (DecryptionError.code, DecryptionError.exit_code) == ("E_CRYPTO", 8)
+
+
+ROOT_BACKUP = base64.b64decode("77OqcP7KerIHqCPEyPHx5kxvvP0Zh1E8EHAQ8TyNu2w=")
+DATABASE_KEY = base64.b64decode("GcFaXhnGO972sfnabLSuwI16//7hU636idRrbCvlgA0=")
+AGENT_KEY = base64.b64decode("MucuqpGgIl+FsiA/qWK2m+vU6lhpJJ7gBgDiy5hiDYg=")
+GID = "11111111-1111-4111-8111-111111111111"
+
+
+def file_key_derives_the_database_key_from_the_backup_root():
+    assert file_key(ROOT_BACKUP, f"db:{GID}") == DATABASE_KEY
+
+
+def file_key_without_kid_is_the_given_key():
+    assert file_key(KEY, None) == KEY
+
+
+def decrypt_kid_file_with_backup_root(paths):
+    enc, out = paths
+    enc.write_bytes(encrypt(b"database key data", DATABASE_KEY, kid=f"db:{GID}"))
+    decrypt_enc_file(enc, out, ROOT_BACKUP)
+    assert out.read_bytes() == b"database key data"
+
+
+def candidate_keys_for_db_kid_tries_raw_then_root():
+    assert candidate_keys(ROOT_BACKUP, f"db:{GID}") == [ROOT_BACKUP, DATABASE_KEY]
+    assert candidate_keys(KEY, None) == [KEY]
+
+
+def decrypt_kid_file_with_database_key(paths):
+    enc, out = paths
+    enc.write_bytes(encrypt(b"database key data", DATABASE_KEY, kid=f"db:{GID}"))
+    decrypt_enc_file(enc, out, DATABASE_KEY)
+    assert out.read_bytes() == b"database key data"
+
+
+def decrypt_kid_file_with_another_key_names_both_options(paths):
+    enc, out = paths
+    enc.write_bytes(encrypt(b"database key data", DATABASE_KEY, kid=f"db:{GID}"))
+    with pytest.raises(
+        DecryptionError,
+        match="use that database backup key or backup_root_key.bin",
+    ):
+        decrypt_enc_file(enc, out, KEY)
+
+
+def key_from_edge_key_reads_the_agent_key():
+    edge = base64.b64encode(
+        json.dumps(
+            {
+                "serverUrl": "http://x",
+                "agentId": "a",
+                "masterKeyB64": base64.b64encode(AGENT_KEY).decode(),
+            }
+        ).encode()
+    ).decode()
+    assert key_from_edge_key(edge) == AGENT_KEY
+
+
+def key_from_edge_key_rejects_an_invalid_key():
+    with pytest.raises(DecryptionError, match="Invalid edge key"):
+        key_from_edge_key("not-an-edge-key")
