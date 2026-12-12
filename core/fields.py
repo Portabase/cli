@@ -17,6 +17,7 @@ class Field:
     help: str | None = None
     validator: Callable[[Any], Any] | None = None
     when: Callable[[dict[str, Any]], bool] | None = None
+    skipped_message: str | None = None
 
     @property
     def flag(self) -> str:
