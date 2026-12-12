@@ -23,7 +23,7 @@ def at_least_one_day(value: int) -> int:
 
 
 def pitr_enabled(answers: dict[str, Any]) -> bool:
-    return physical_only(answers) and bool(answers.get("pitr"))
+    return bool(answers.get("pitr"))
 
 
 def ship_interval_in_range(value: int) -> int:
@@ -142,7 +142,7 @@ class PostgresClusterEngine(StandardSqlEngine):
             ),
             Field(
                 "log_ship_seconds",
-                "Ship the write-ahead log every N seconds",
+                "Log shipping interval (seconds)",
                 "int",
                 default=60,
                 validator=ship_interval_in_range,

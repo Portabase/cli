@@ -1,5 +1,6 @@
 import re
 from typing import cast
+from unittest.mock import MagicMock
 
 import pytest
 import yaml
@@ -193,6 +194,35 @@ def pitr_reaches_the_agent():
     }
 
 
+@pytest.mark.parametrize("seconds", [10, 3600])
+def ship_interval_bounds_are_accepted(seconds):
+    options = FORM.collect(
+        CLUSTER.option_fields(),
+        {"method": "physical", "pitr": "true", "log_ship_seconds": str(seconds)},
+    )
+    assert options["log_ship_seconds"] == seconds
+
+
+def ship_interval_is_not_asked_without_pitr():
+    asked = []
+
+    class RecordingPrompt:
+        console = MagicMock()
+
+        def integer(self, prompt, default=None):
+            asked.append(prompt)
+            return default
+
+        def confirm(self, prompt, default=False):
+            asked.append(prompt)
+            return False
+
+    form = Form(cast(Prompt, RecordingPrompt()), non_interactive=False)
+    options = form.collect(CLUSTER.option_fields(), {"method": "physical"})
+    assert "log_ship_seconds" not in options
+    assert not any("Log shipping interval" in prompt for prompt in asked)
+
+
 @pytest.mark.parametrize(
     ("answers", "message"),
     [
@@ -208,6 +238,15 @@ def pitr_reaches_the_agent():
         (
             {"method": "physical", "pitr": "true", "log_ship_seconds": "3601"},
             "between 10 and 3600",
+        ),
+        ({"method": "archive", "log_ship_seconds": "30"}, "needs pitr"),
+        (
+            {"method": "physical", "pitr": "false", "log_ship_seconds": "30"},
+            "needs pitr",
+        ),
+        (
+            {"method": "physical", "pitr": "true", "log_ship_seconds": "x"},
+            "whole number",
         ),
         ({"method": "wal"}, "Invalid value"),
     ],
