@@ -143,3 +143,26 @@ def remote_mounts_the_shared_folder_on_the_agent():
 def remote_needs_credentials_and_folders(missing):
     with pytest.raises(ValidationError):
         DB2.from_existing({**REMOTE_ANSWERS, **missing})
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"host": "db2 server"},
+        {"username": "john.doe"},
+        {"options": {**REMOTE_OPTIONS, "bak_server_path": "D:\\Db2 Backups"}},
+        {"options": {**REMOTE_OPTIONS, "bak_agent_path": "/mnt/my share"}},
+    ],
+)
+def remote_refuses_characters_the_agent_rejects(bad):
+    with pytest.raises(ValidationError):
+        DB2.from_existing({**REMOTE_ANSWERS, **bad})
+
+
+def remote_accepts_underscores_and_windows_folders():
+    answers = {
+        **REMOTE_ANSWERS,
+        "host": "db2_server",
+        "options": {**REMOTE_OPTIONS, "bak_server_path": "D:\\Db2Backups"},
+    }
+    assert DB2.from_existing(answers).host == "db2_server"

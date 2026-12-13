@@ -11,6 +11,8 @@ from engines.mssql import agent_folder
 from services.ports import PortAllocator
 
 DB2_NAME = re.compile(r"[A-Za-z0-9_]+")
+REMOTE_HOST = re.compile(r"[A-Za-z0-9._:-]+")
+REMOTE_FOLDER = re.compile(r"[A-Za-z0-9_./\\:-]+")
 
 
 def db2_name(value: str) -> str:
@@ -124,6 +126,19 @@ class Db2Engine(DbEngine):
                     f"A remote Db2 server needs {', '.join(missing)}.",
                     hint="-o bak_server_path=/database/portabase -o bak_agent_path=/mnt/db2-backups",
                 )
+            checks = [
+                ("host", host, REMOTE_HOST),
+                ("username", str(answers.get("username")), DB2_NAME),
+            ] + [
+                (name, str(options.get(name)).strip(), REMOTE_FOLDER)
+                for name in ("bak_server_path", "bak_agent_path")
+            ]
+            for name, value, pattern in checks:
+                if not pattern.fullmatch(value):
+                    raise ValidationError(
+                        f"{name} '{value}' has characters the agent refuses.",
+                        hint="Use letters, digits and . _ : - (host), _ (username), _ . / \\ : - (folders), no spaces.",
+                    )
         return DatabaseSpec(
             id=self.new_id(),
             engine=self.key,
