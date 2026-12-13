@@ -13,6 +13,16 @@ ANSWERS = {
     "username": "db2inst1",
     "password": "secret",
 }
+REMOTE_OPTIONS = {
+    "bak_server_path": "/database/portabase",
+    "bak_agent_path": "/mnt/db2",
+}
+REMOTE_ANSWERS = {
+    **ANSWERS,
+    "host": "db2.internal",
+    "port": 50000,
+    "options": REMOTE_OPTIONS,
+}
 
 
 def attributes():
@@ -20,7 +30,8 @@ def attributes():
     assert (DB2.key, DB2.display, DB2.default_port) == ("db2", "IBM Db2", None)
     assert DB2.template is None
     assert (DB2.auth_variants, DB2.has_modes) == (False, False)
-    assert "Db2 server itself" in (DB2.warning or "")
+    warning = DB2.warning or ""
+    assert "Db2 server" in warning and "IBM" in warning and "host" in warning
 
 
 def generate(ports):
@@ -67,11 +78,17 @@ def agent_entry(ports):
 def fields():
     assert field_specs(DB2.fields_existing()) == [
         ("database", "text", None),
+        ("host", "text", ""),
+        ("port", "int", 50000),
         ("username", "text", ""),
         ("password", "secret", ""),
     ]
     assert DB2.fields_new() == DB2.fields_existing()
-    assert field_specs(DB2.option_fields()) == [("instance", "text", "db2inst1")]
+    assert field_specs(DB2.option_fields()) == [
+        ("instance", "text", "db2inst1"),
+        ("bak_server_path", "text", ""),
+        ("bak_agent_path", "text", ""),
+    ]
 
 
 def from_existing():
@@ -97,3 +114,55 @@ def names_reject_shell_characters():
     for value in ["", "TEST DB", "x;rm -rf /", "$(id)", "db-2"]:
         with pytest.raises(ValidationError):
             db2_name(value)
+
+
+def remote_entry_carries_host_port_and_folders():
+    spec = DB2.from_existing(REMOTE_ANSWERS).with_options(REMOTE_OPTIONS)
+    entry = DB2.agent_entry(spec)
+    assert (entry["host"], entry["port"]) == ("db2.internal", 50000)
+    assert entry["options"] == REMOTE_OPTIONS
+    assert DB2.describe(spec) == "database: TESTDB on db2.internal:50000"
+
+
+def remote_mounts_the_shared_folder_on_the_agent():
+    on_server = DB2.from_existing(ANSWERS)
+    assert DB2.mount_for(on_server) is None
+    remote = DB2.from_existing(REMOTE_ANSWERS).with_options(REMOTE_OPTIONS)
+    assert DB2.mount_for(remote) == ("/mnt/db2", "/mnt/db2")
+
+
+@pytest.mark.parametrize(
+    "missing",
+    [
+        {"username": ""},
+        {"password": ""},
+        {"options": {**REMOTE_OPTIONS, "bak_server_path": ""}},
+        {"options": {**REMOTE_OPTIONS, "bak_agent_path": ""}},
+    ],
+)
+def remote_needs_credentials_and_folders(missing):
+    with pytest.raises(ValidationError):
+        DB2.from_existing({**REMOTE_ANSWERS, **missing})
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"host": "db2 server"},
+        {"username": "john.doe"},
+        {"options": {**REMOTE_OPTIONS, "bak_server_path": "D:\\Db2 Backups"}},
+        {"options": {**REMOTE_OPTIONS, "bak_agent_path": "/mnt/my share"}},
+    ],
+)
+def remote_refuses_characters_the_agent_rejects(bad):
+    with pytest.raises(ValidationError):
+        DB2.from_existing({**REMOTE_ANSWERS, **bad})
+
+
+def remote_accepts_underscores_and_windows_folders():
+    answers = {
+        **REMOTE_ANSWERS,
+        "host": "db2_server",
+        "options": {**REMOTE_OPTIONS, "bak_server_path": "D:\\Db2Backups"},
+    }
+    assert DB2.from_existing(answers).host == "db2_server"
