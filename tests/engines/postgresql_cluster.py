@@ -1,5 +1,6 @@
 import re
 from typing import cast
+from unittest.mock import MagicMock
 
 import pytest
 import yaml
@@ -16,7 +17,7 @@ from ui.form import Form
 CLUSTER = registry.get("postgresql-cluster")
 HEALTH = {"interval": "10s", "timeout": "5s", "retries": 5}
 FORM = Form(cast(Prompt, None), non_interactive=True)
-PHYSICAL = {"method": "physical", "full_every_days": 7}
+PHYSICAL = {"method": "physical", "full_every_days": 7, "pitr": False}
 
 
 def attributes():
@@ -89,6 +90,8 @@ def fields():
     assert field_specs(CLUSTER.option_fields()) == [
         ("method", "choice", "archive"),
         ("full_every_days", "int", 7),
+        ("pitr", "bool", False),
+        ("log_ship_seconds", "int", 60),
     ]
     assert CLUSTER.option_fields()[0].choices == ("archive", "physical")
 
@@ -170,12 +173,81 @@ def physical_reaches_the_agent():
     }
 
 
+def pitr_reaches_the_agent():
+    spec = CLUSTER.from_existing(EXISTING_ANSWERS)
+    options = FORM.collect(
+        CLUSTER.option_fields(), {"method": "physical", "pitr": "true"}
+    )
+    assert options["log_ship_seconds"] == 60
+    assert CLUSTER.agent_entry(spec.with_options(options))["options"] == {
+        "method": "physical",
+        "pitr": True,
+    }
+    tuned = FORM.collect(
+        CLUSTER.option_fields(),
+        {"method": "physical", "pitr": "true", "log_ship_seconds": "30"},
+    )
+    assert CLUSTER.agent_entry(spec.with_options(tuned))["options"] == {
+        "method": "physical",
+        "pitr": True,
+        "log_ship_seconds": 30,
+    }
+
+
+@pytest.mark.parametrize("seconds", [10, 3600])
+def ship_interval_bounds_are_accepted(seconds):
+    options = FORM.collect(
+        CLUSTER.option_fields(),
+        {"method": "physical", "pitr": "true", "log_ship_seconds": str(seconds)},
+    )
+    assert options["log_ship_seconds"] == seconds
+
+
+def ship_interval_is_not_asked_without_pitr():
+    asked = []
+
+    class RecordingPrompt:
+        console = MagicMock()
+
+        def integer(self, prompt, default=None):
+            asked.append(prompt)
+            return default
+
+        def confirm(self, prompt, default=False):
+            asked.append(prompt)
+            return False
+
+    form = Form(cast(Prompt, RecordingPrompt()), non_interactive=False)
+    options = form.collect(CLUSTER.option_fields(), {"method": "physical"})
+    assert "log_ship_seconds" not in options
+    assert not any("Log shipping interval" in prompt for prompt in asked)
+
+
 @pytest.mark.parametrize(
     ("answers", "message"),
     [
         ({"method": "physical", "full_every_days": "0"}, "at least 1"),
         ({"method": "physical", "full_every_days": "x"}, "whole number"),
         ({"method": "archive", "full_every_days": "3"}, "does not apply"),
+        ({"method": "archive", "pitr": "true"}, "pitr needs method=physical."),
+        ({"method": "physical", "log_ship_seconds": "30"}, "needs pitr"),
+        (
+            {"method": "physical", "pitr": "true", "log_ship_seconds": "5"},
+            "log_ship_seconds must be between 10 and 3600.",
+        ),
+        (
+            {"method": "physical", "pitr": "true", "log_ship_seconds": "3601"},
+            "between 10 and 3600",
+        ),
+        ({"method": "archive", "log_ship_seconds": "30"}, "needs pitr"),
+        (
+            {"method": "physical", "pitr": "false", "log_ship_seconds": "30"},
+            "needs pitr",
+        ),
+        (
+            {"method": "physical", "pitr": "true", "log_ship_seconds": "x"},
+            "whole number",
+        ),
         ({"method": "wal"}, "Invalid value"),
     ],
 )

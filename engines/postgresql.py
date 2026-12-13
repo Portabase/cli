@@ -22,6 +22,16 @@ def at_least_one_day(value: int) -> int:
     return value
 
 
+def pitr_enabled(answers: dict[str, Any]) -> bool:
+    return bool(answers.get("pitr"))
+
+
+def ship_interval_in_range(value: int) -> int:
+    if not 10 <= value <= 3600:
+        raise ValidationError("log_ship_seconds must be between 10 and 3600.")
+    return value
+
+
 class PostgresEngine(StandardSqlEngine):
     key, display, default_port = "postgresql", "PostgreSQL", 5432
     template, slug, db_prefix = "engines/postgresql.yml.j2", "pg", "pg"
@@ -116,6 +126,31 @@ class PostgresClusterEngine(StandardSqlEngine):
                     "The next backup is a new full once the chain's full is this "
                     "old. Not applied while the source has a full backup schedule "
                     "in the dashboard."
+                ),
+            ),
+            Field(
+                "pitr",
+                "Enable point-in-time recovery?",
+                "bool",
+                default=False,
+                when=physical_only,
+                skipped_message="pitr needs method=physical.",
+                help=(
+                    "Continuously archive the write-ahead log so a restore can stop "
+                    "at any moment, not only at a backup."
+                ),
+            ),
+            Field(
+                "log_ship_seconds",
+                "Log shipping interval (seconds)",
+                "int",
+                default=60,
+                validator=ship_interval_in_range,
+                when=pitr_enabled,
+                skipped_message="log_ship_seconds needs pitr.",
+                help=(
+                    "How often archived write-ahead log is sent to the dashboard, "
+                    "between 10 and 3600 seconds."
                 ),
             ),
         ]
