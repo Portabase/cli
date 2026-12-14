@@ -44,10 +44,10 @@ class PostgresEngine(StandardSqlEngine):
                 "bool",
                 default=False,
                 help=(
-                    "When enabled, omits --no-owner and --no-privileges from the dump. "
-                    "Ownership and role assignments are preserved. By default these "
-                    "flags are applied to keep restores portable across users and "
-                    "environments."
+                    "Applies to restores. When enabled, owners and grants are restored "
+                    "as in the backup: restore as a superuser. By default restored "
+                    "objects belong to the user the agent connects with, so use the "
+                    "role your application connects with."
                 ),
             ),
             Field(
