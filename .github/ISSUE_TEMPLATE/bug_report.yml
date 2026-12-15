@@ -1,0 +1,61 @@
+name: Bug report
+description: "Something in the Portabase CLI does not work as documented"
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a problem with the Portabase CLI. Search the [existing issues](https://github.com/Portabase/cli/issues) first, and remove every secret (passwords, keys, tokens, connection strings) from what you paste.
+  - type: input
+    id: cli-version
+    attributes:
+      label: "CLI version"
+      description: "Output of `portabase --version`."
+      placeholder: "26.11.1"
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: "Operating system and architecture"
+      placeholder: "macOS 15 arm64, Ubuntu 24.04 x86_64, Windows 11\u2026"
+  - type: input
+    id: command
+    attributes:
+      label: "Command run"
+      placeholder: "portabase agent my-agent --start"
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: "What happened"
+      description: "Describe it in your own words."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: "What did you expect"
+  - type: textarea
+    id: steps
+    attributes:
+      label: "Steps to reproduce"
+      value: "1.\n2.\n3.\n"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: "Logs"
+      description: "Full output of the command. Remove secrets."
+      render: shell
+  - type: textarea
+    id: context
+    attributes:
+      label: "Screenshots and other context"
+  - type: dropdown
+    id: ai
+    attributes:
+      label: "Was AI used to write this report?"
+      options:
+        - "No"
+        - "Yes, and I checked every statement"
