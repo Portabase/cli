@@ -226,3 +226,38 @@ def client_certificate_without_password_reaches_the_agent():
 def tls_options_are_checked(answers, message):
     with pytest.raises(ValidationError, match=message):
         FORM.collect(PG.option_fields(), answers)
+
+
+@pytest.mark.parametrize("ssl_mode", ["require", "verify-ca", "verify-full"])
+def new_database_refuses_server_tls(ports, ssl_mode):
+    options = {"ssl_mode": ssl_mode, "ssl_root_cert": "/certs/ca.crt"}
+    with pytest.raises(ValidationError, match="accepts TLS"):
+        PG.generate(auth=True, ports=ports, answers={"options": options})
+
+
+def new_database_keeps_prefer(ports):
+    spec = PG.generate(
+        auth=True, ports=ports, answers={"options": {"ssl_mode": "prefer"}}
+    )
+    assert isinstance(spec, DatabaseSpec)
+
+
+def verify_ca_refuses_the_system_trust_store():
+    options = {"ssl_mode": "verify-ca", "ssl_root_cert": "system"}
+    with pytest.raises(ValidationError, match="verify-full"):
+        PG.from_existing({**EXISTING_ANSWERS, "options": options})
+
+
+def verify_full_accepts_the_system_trust_store():
+    options = {"ssl_mode": "verify-full", "ssl_root_cert": "system"}
+    assert isinstance(
+        PG.from_existing({**EXISTING_ANSWERS, "options": options}), DatabaseSpec
+    )
+
+
+def blank_client_certificate_means_none():
+    options = FORM.collect(
+        PG.option_fields(), {"ssl_mode": "require", "ssl_cert": "  "}
+    )
+    assert options["ssl_cert"] == ""
+    assert "ssl_key" not in options

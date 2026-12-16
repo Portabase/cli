@@ -44,6 +44,21 @@ def required_path(value: str) -> str:
     return path
 
 
+def check_tls(options: dict[str, Any], new_database: bool) -> None:
+    ssl_mode = options.get("ssl_mode", "disable")
+    if new_database and ssl_mode in ("require", "verify-ca", "verify-full"):
+        raise ValidationError(
+            f"ssl_mode={ssl_mode} needs a server that accepts TLS, and the "
+            "database the CLI creates does not.",
+            hint="Use --mode existing, or ssl_mode disable or prefer for a new database.",
+        )
+    if ssl_mode == "verify-ca" and options.get("ssl_root_cert") == "system":
+        raise ValidationError(
+            "ssl_root_cert=system needs ssl_mode=verify-full.",
+            hint="Use verify-full with system, or a CA file with verify-ca.",
+        )
+
+
 def tls_fields() -> list[Field]:
     return [
         Field(
@@ -71,6 +86,7 @@ def tls_fields() -> list[Field]:
             "Client certificate (path on the agent, empty for none)",
             "text",
             default="",
+            validator=str.strip,
             when=tls_enabled,
             help="For certificate authentication. Leave the password empty if the server only checks the certificate.",
         ),
@@ -114,6 +130,16 @@ class PostgresEngine(StandardSqlEngine):
 
     def fields_existing(self) -> list[Field]:
         return with_optional_password(super().fields_existing())
+
+    def generate(
+        self, *, auth: bool, ports: PortAllocator, answers: dict[str, Any]
+    ) -> DatabaseSpec:
+        check_tls(answers.get("options", {}), new_database=True)
+        return super().generate(auth=auth, ports=ports, answers=answers)
+
+    def from_existing(self, answers: dict[str, Any]) -> DatabaseSpec:
+        check_tls(answers.get("options", {}), new_database=False)
+        return super().from_existing(answers)
 
     def option_fields(self) -> list[Field]:
         return [
@@ -246,6 +272,7 @@ class PostgresClusterEngine(StandardSqlEngine):
     def generate(
         self, *, auth: bool, ports: PortAllocator, answers: dict[str, Any]
     ) -> DatabaseSpec:
+        check_tls(answers.get("options", {}), new_database=True)
         if physical_only(answers.get("options", {})):
             # ponytail: a managed container would need summarize_wal and a
             # replication pg_hba.conf line; refuse until someone asks for it.
@@ -255,3 +282,7 @@ class PostgresClusterEngine(StandardSqlEngine):
                 hint="Use --mode existing, or the archive method for a new database.",
             )
         return super().generate(auth=auth, ports=ports, answers=answers)
+
+    def from_existing(self, answers: dict[str, Any]) -> DatabaseSpec:
+        check_tls(answers.get("options", {}), new_database=False)
+        return super().from_existing(answers)

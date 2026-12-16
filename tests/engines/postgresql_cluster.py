@@ -292,3 +292,15 @@ def archive_compose_has_no_restore_folder(tmp_path, renderer):
     project.add(CLUSTER.from_existing(EXISTING_ANSWERS), CLUSTER)
     result = renderer.render_agent(project, inline=False)
     assert yaml.safe_load(result.compose)["services"]["agent"] == agent_service()
+
+
+def new_cluster_refuses_server_tls(ports):
+    options = {"method": "archive", "ssl_mode": "require"}
+    with pytest.raises(ValidationError, match="accepts TLS"):
+        CLUSTER.generate(auth=True, ports=ports, answers={"options": options})
+
+
+def existing_cluster_refuses_verify_ca_with_the_system_trust_store():
+    options = {"method": "archive", "ssl_mode": "verify-ca", "ssl_root_cert": "system"}
+    with pytest.raises(ValidationError, match="verify-full"):
+        CLUSTER.from_existing({**EXISTING_ANSWERS, "options": options})
