@@ -7,13 +7,10 @@ from rich.table import Table
 
 from ui.components.base import Component
 
-_SENSITIVE = re.compile(r"(password|secret|key|token)", re.I)
 _URL_CREDS = re.compile(r"://([^:/@]+):([^@/]+)@")
 
 
-def mask(label: str, value: str) -> str:
-    if _SENSITIVE.search(label):
-        return "••••••••"
+def mask(value: str) -> str:
     return _URL_CREDS.sub(r"://\1:****@", value)
 
 
@@ -25,7 +22,7 @@ class Summary(Component):
         table.add_column("Property", style="bold cyan")
         table.add_column("Value", style="white")
         for label, value in rows:
-            table.add_row(label, mask(label, str(value)))
+            table.add_row(label, mask(str(value)))
         self.console.print("")
         self.console.print(
             Panel(
