@@ -29,6 +29,22 @@ def strong_password(value: str) -> str:
     return value
 
 
+EMAIL_ADDRESS = re.compile(
+    r"^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]"
+    r"@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$"
+)
+
+
+def email_address(value: str) -> str:
+    address = value.strip()
+    if not EMAIL_ADDRESS.match(address):
+        raise ValidationError(
+            f"Invalid email address: {address!r}",
+            hint="Expected name@domain.tld; the dashboard refuses to start otherwise.",
+        )
+    return address
+
+
 def public_url(value: str) -> str:
     if not re.match(r"^https?://[^/\s]+", value):
         raise ValidationError(
@@ -260,7 +276,7 @@ DASHBOARD = Registry(
             "onboarding",
         ),
         Setting(
-            Field("admin_email", "Initial user email", "text"),
+            Field("admin_email", "Initial user email", "text", validator=email_address),
             "AUTH_DEFAULT_USER",
             "onboarding",
         ),

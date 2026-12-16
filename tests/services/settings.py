@@ -146,3 +146,27 @@ def dashboard_wizard_names_exist():
         assert section in cfg.DASHBOARD.sections
         for name in names:
             assert cfg.DASHBOARD.get(name).section == section
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("admin@example.com", "admin@example.com"),
+        (" first.last+ops@sub.example.co ", "first.last+ops@sub.example.co"),
+    ],
+)
+def email_address_accepts(value, expected):
+    assert cfg.email_address(value) == expected
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["eeee", "a@b", "a@b.c", "@example.com", "a b@example.com", "a..b@example.com"],
+)
+def email_address_rejects(value):
+    with pytest.raises(ValidationError, match="Invalid email"):
+        cfg.email_address(value)
+
+
+def admin_email_is_checked_as_an_email():
+    assert cfg.DASHBOARD.get("admin_email").field.validator is cfg.email_address
