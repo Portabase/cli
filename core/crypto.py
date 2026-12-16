@@ -1,5 +1,7 @@
 import base64
 import contextlib
+import hashlib
+import hmac
 import json
 import os
 import struct
@@ -8,6 +10,7 @@ from pathlib import Path
 from Crypto.Cipher import AES
 
 from core.errors import PortabaseError
+from core.utils import decode_edge_key
 
 ENC_SUFFIX = ".enc"
 DEFAULT_KEY_FILENAME = "master_key.bin"
@@ -52,7 +55,36 @@ def load_master_key(key_path: Path | None) -> bytes:
     )
 
 
-def _read_header(handle) -> tuple[bytes, int]:
+def candidate_keys(key: bytes, kid: str | None) -> list[bytes]:
+    if not kid or not kid.startswith("db:"):
+        return [key]
+    return [key, file_key(key, kid)]
+
+
+def file_key(key: bytes, kid: str | None) -> bytes:
+    if not kid or not kid.startswith("db:"):
+        return key
+    prk = hmac.new(b"", key, hashlib.sha256).digest()
+    info = f"portabase/backup-key/v1:{kid[3:]}".encode()
+    return hmac.new(prk, info + b"\x01", hashlib.sha256).digest()
+
+
+def key_from_edge_key(edge_key: str) -> bytes:
+    data = decode_edge_key(edge_key)
+    if data is None:
+        raise DecryptionError(
+            "Invalid edge key: expected serverUrl, agentId and masterKeyB64."
+        )
+    try:
+        key = base64.standard_b64decode(str(data["masterKeyB64"]))
+    except ValueError:
+        key = b""
+    if len(key) != _AES_256_KEY_LEN:
+        raise DecryptionError("Invalid edge key: masterKeyB64 is not a 32-byte key.")
+    return key
+
+
+def _read_header(handle) -> tuple[bytes, int, str | None]:
     header_line = handle.readline()
     if not header_line:
         raise DecryptionError("File is empty: missing header.")
@@ -76,7 +108,8 @@ def _read_header(handle) -> tuple[bytes, int]:
     chunk_size = header.get("chunk_size")
     if not isinstance(chunk_size, int) or not 0 < chunk_size <= _MAX_CHUNK_PLAINTEXT:
         chunk_size = _MAX_CHUNK_PLAINTEXT
-    return base_nonce, chunk_size
+    kid = header.get("kid")
+    return base_nonce, chunk_size, kid if isinstance(kid, str) else None
 
 
 def decrypt_enc_file(enc_path: Path, out_path: Path, key: bytes) -> None:
@@ -84,7 +117,8 @@ def decrypt_enc_file(enc_path: Path, out_path: Path, key: bytes) -> None:
 
     try:
         with open(enc_path, "rb") as src:
-            base_nonce, chunk_size = _read_header(src)
+            base_nonce, chunk_size, kid = _read_header(src)
+            keys = candidate_keys(key, kid)
             max_ciphertext = chunk_size + _TAG_LEN
 
             out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -117,16 +151,28 @@ def decrypt_enc_file(enc_path: Path, out_path: Path, key: bytes) -> None:
                         )
 
                     nonce = base_nonce + struct.pack(">I", chunk_index)
-                    cipher = AES.new(key, AES.MODE_GCM, nonce=nonce)
-                    try:
-                        plaintext = cipher.decrypt_and_verify(
-                            ciphertext[:-_TAG_LEN], ciphertext[-_TAG_LEN:]
-                        )
-                    except ValueError as exc:
+                    plaintext = None
+                    for candidate in keys:
+                        cipher = AES.new(candidate, AES.MODE_GCM, nonce=nonce)
+                        try:
+                            plaintext = cipher.decrypt_and_verify(
+                                ciphertext[:-_TAG_LEN], ciphertext[-_TAG_LEN:]
+                            )
+                        except ValueError:
+                            continue
+                        keys = [candidate]
+                        break
+                    if plaintext is None:
+                        if chunk_index == 0 and kid and kid.startswith("db:"):
+                            raise DecryptionError(
+                                "This file is encrypted with a database backup key: "
+                                "use that database backup key or backup_root_key.bin "
+                                "as --key."
+                            )
                         raise DecryptionError(
                             f"Authentication failed on chunk {chunk_index} "
                             "(wrong key or corrupt data)."
-                        ) from exc
+                        )
 
                     del ciphertext
                     for start in range(0, len(plaintext), _WRITE_SLICE):

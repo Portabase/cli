@@ -55,7 +55,8 @@ class Form:
                 answers[field.name] = self.ask(field, value)
             elif value is not None:
                 raise ValidationError(
-                    f"{field.flag} does not apply here.", hint=field.help
+                    field.skipped_message or f"{field.flag} does not apply here.",
+                    hint=field.help,
                 )
         return answers
 
