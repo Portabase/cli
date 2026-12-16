@@ -1,6 +1,9 @@
 import re
 from typing import cast
 
+import pytest
+
+from core.errors import ValidationError
 from core.specs import DatabaseSpec
 from engines import registry
 from engines.postgresql import PostgresEngine
@@ -70,7 +73,7 @@ def fields():
         ("port", "int", 5432),
         ("database", "text", None),
         ("username", "text", None),
-        ("password", "secret", None),
+        ("password", "secret", ""),
     ]
     assert PG.fields_new() == []
     assert field_specs(PG.option_fields()) == [
@@ -78,6 +81,10 @@ def fields():
         ("clean_mode", "choice", "clean"),
         ("exclude_tables", "list", []),
         ("exclude_schemas", "list", []),
+        ("ssl_mode", "choice", "disable"),
+        ("ssl_root_cert", "text", None),
+        ("ssl_cert", "text", ""),
+        ("ssl_key", "text", None),
     ]
     assert PG.option_fields()[1].choices == (
         "clean",
@@ -165,3 +172,92 @@ def exclude_options_are_comma_separated_pattern_lists(ports):
     defaults = form.collect(PG.option_fields(), {"exclude_tables": " , "})
     assert defaults["exclude_tables"] == defaults["exclude_schemas"] == []
     assert "options" not in PG.agent_entry(spec.with_options(defaults))
+
+
+FORM = Form(cast(Prompt, None), non_interactive=True)
+
+
+def verify_full_reaches_the_agent():
+    options = FORM.collect(
+        PG.option_fields(),
+        {"ssl_mode": "verify-full", "ssl_root_cert": " /certs/ca.crt "},
+    )
+    spec = PG.from_existing(EXISTING_ANSWERS).with_options(options)
+    assert PG.agent_entry(spec)["options"] == {
+        "ssl_mode": "verify-full",
+        "ssl_root_cert": "/certs/ca.crt",
+    }
+
+
+def client_certificate_without_password_reaches_the_agent():
+    answers = FORM.collect(
+        PG.fields_existing(),
+        {"host": "db", "port": "5432", "database": "app", "username": "certuser"},
+    )
+    assert answers["password"] == ""
+    options = FORM.collect(
+        PG.option_fields(),
+        {
+            "ssl_mode": "require",
+            "ssl_cert": "/certs/client.crt",
+            "ssl_key": "/certs/client.key",
+        },
+    )
+    entry = PG.agent_entry(PG.from_existing(answers).with_options(options))
+    assert entry["password"] == ""
+    assert entry["options"] == {
+        "ssl_mode": "require",
+        "ssl_cert": "/certs/client.crt",
+        "ssl_key": "/certs/client.key",
+    }
+
+
+@pytest.mark.parametrize(
+    ("answers", "message"),
+    [
+        ({"ssl_mode": "verify-ca"}, "Missing --ssl-root-cert"),
+        ({"ssl_mode": "verify-full", "ssl_root_cert": " "}, "path on the agent"),
+        ({"ssl_mode": "require", "ssl_cert": "/c.crt"}, "Missing --ssl-key"),
+        ({"ssl_cert": "/c.crt"}, "does not apply"),
+        ({"ssl_mode": "require", "ssl_root_cert": "/ca.crt"}, "does not apply"),
+        ({"ssl_mode": "allow"}, "Invalid value"),
+    ],
+)
+def tls_options_are_checked(answers, message):
+    with pytest.raises(ValidationError, match=message):
+        FORM.collect(PG.option_fields(), answers)
+
+
+@pytest.mark.parametrize("ssl_mode", ["require", "verify-ca", "verify-full"])
+def new_database_refuses_server_tls(ports, ssl_mode):
+    options = {"ssl_mode": ssl_mode, "ssl_root_cert": "/certs/ca.crt"}
+    with pytest.raises(ValidationError, match="accepts TLS"):
+        PG.generate(auth=True, ports=ports, answers={"options": options})
+
+
+def new_database_keeps_prefer(ports):
+    spec = PG.generate(
+        auth=True, ports=ports, answers={"options": {"ssl_mode": "prefer"}}
+    )
+    assert isinstance(spec, DatabaseSpec)
+
+
+def verify_ca_refuses_the_system_trust_store():
+    options = {"ssl_mode": "verify-ca", "ssl_root_cert": "system"}
+    with pytest.raises(ValidationError, match="verify-full"):
+        PG.from_existing({**EXISTING_ANSWERS, "options": options})
+
+
+def verify_full_accepts_the_system_trust_store():
+    options = {"ssl_mode": "verify-full", "ssl_root_cert": "system"}
+    assert isinstance(
+        PG.from_existing({**EXISTING_ANSWERS, "options": options}), DatabaseSpec
+    )
+
+
+def blank_client_certificate_means_none():
+    options = FORM.collect(
+        PG.option_fields(), {"ssl_mode": "require", "ssl_cert": "  "}
+    )
+    assert options["ssl_cert"] == ""
+    assert "ssl_key" not in options

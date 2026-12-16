@@ -17,7 +17,12 @@ from ui.form import Form
 CLUSTER = registry.get("postgresql-cluster")
 HEALTH = {"interval": "10s", "timeout": "5s", "retries": 5}
 FORM = Form(cast(Prompt, None), non_interactive=True)
-PHYSICAL = {"method": "physical", "full_every_days": 7, "pitr": False}
+PHYSICAL = {
+    "method": "physical",
+    "full_every_days": 7,
+    "pitr": False,
+    "ssl_mode": "disable",
+}
 
 
 def attributes():
@@ -84,7 +89,7 @@ def fields():
         ("port", "int", 5432),
         ("database", "text", None),
         ("username", "text", None),
-        ("password", "secret", None),
+        ("password", "secret", ""),
     ]
     assert CLUSTER.fields_new() == []
     assert field_specs(CLUSTER.option_fields()) == [
@@ -92,6 +97,10 @@ def fields():
         ("full_every_days", "int", 7),
         ("pitr", "bool", False),
         ("log_ship_seconds", "int", 60),
+        ("ssl_mode", "choice", "disable"),
+        ("ssl_root_cert", "text", None),
+        ("ssl_cert", "text", ""),
+        ("ssl_key", "text", None),
     ]
     assert CLUSTER.option_fields()[0].choices == ("archive", "physical")
 
@@ -217,6 +226,10 @@ def ship_interval_is_not_asked_without_pitr():
             asked.append(prompt)
             return False
 
+        def select(self, prompt, choices, default=None):
+            asked.append(prompt)
+            return default
+
     form = Form(cast(Prompt, RecordingPrompt()), non_interactive=False)
     options = form.collect(CLUSTER.option_fields(), {"method": "physical"})
     assert "log_ship_seconds" not in options
@@ -279,3 +292,15 @@ def archive_compose_has_no_restore_folder(tmp_path, renderer):
     project.add(CLUSTER.from_existing(EXISTING_ANSWERS), CLUSTER)
     result = renderer.render_agent(project, inline=False)
     assert yaml.safe_load(result.compose)["services"]["agent"] == agent_service()
+
+
+def new_cluster_refuses_server_tls(ports):
+    options = {"method": "archive", "ssl_mode": "require"}
+    with pytest.raises(ValidationError, match="accepts TLS"):
+        CLUSTER.generate(auth=True, ports=ports, answers={"options": options})
+
+
+def existing_cluster_refuses_verify_ca_with_the_system_trust_store():
+    options = {"method": "archive", "ssl_mode": "verify-ca", "ssl_root_cert": "system"}
+    with pytest.raises(ValidationError, match="verify-full"):
+        CLUSTER.from_existing({**EXISTING_ANSWERS, "options": options})
