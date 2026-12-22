@@ -1,19 +1,31 @@
 from __future__ import annotations
 
+import json
 import platform
 import shutil
 import subprocess
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 from core.errors import DockerError
 from core.utils import slugify_project_name
+from services.compose_facts import FORMER_AGENT_SERVICE, is_agent_image
 
 _START_COMMANDS = {
     "Linux": ["sudo", "systemctl", "start", "docker"],
     "Darwin": ["open", "--background", "-a", "Docker"],
     "Windows": ["cmd", "/c", "start", "docker"],
 }
+
+_AGENT_FAILURE = "executing task ping_server"
+
+
+@dataclass(frozen=True)
+class FormerAgent:
+    id: str
+    name: str
+    host_gateway: bool
 
 
 class DockerRunner:
@@ -100,6 +112,78 @@ class DockerRunner:
     @staticmethod
     def project_name(cwd: Path) -> str:
         return slugify_project_name(cwd.resolve().name)
+
+    def former_agent(self, cwd: Path) -> FormerAgent | None:
+        service = f"label=com.docker.compose.service={FORMER_AGENT_SERVICE}"
+        ids = self._output("ps", "--all", "--quiet", "--filter", service).split()
+        if not ids:
+            return None
+        for container in json.loads(self._output("inspect", *ids)):
+            config = container["Config"]
+            folder = config["Labels"].get("com.docker.compose.project.working_dir")
+            if (
+                folder
+                and Path(folder).resolve() == cwd.resolve()
+                and is_agent_image(config["Image"])
+            ):
+                hosts = container["HostConfig"].get("ExtraHosts") or []
+                return FormerAgent(
+                    id=container["Id"],
+                    name=container["Name"].lstrip("/"),
+                    host_gateway=any("host-gateway" in host for host in hosts),
+                )
+        return None
+
+    def resolved_service(self, cwd: Path, service: str) -> dict:
+        resolved = self.compose(cwd, ["config", "--format", "json"], capture=True)
+        return json.loads(resolved.stdout)["services"][service]
+
+    def declared_databases(
+        self, cwd: Path, ids: list[str], seconds: int = 60
+    ) -> int | None:
+        """How many of these databases the agent declared, None when it fails."""
+        container_id = self.running_containers(cwd).get("agent")
+        if container_id is None:
+            return None
+        fields = "{{.RestartCount}} {{.State.Status}}"
+        initial = self._output("inspect", "--format", fields, container_id)
+        declared, logs = 0, ""
+        for _ in range(seconds):
+            state = self._output("inspect", "--format", fields, container_id)
+            if state != initial or "running" not in state:
+                return None
+            logs = self._output("logs", "--since", "11m", container_id, merge=True)
+            previous = declared
+            declared = sum(f"Generated Id: {id} |" in logs for id in ids)
+            if declared and declared in (previous, len(ids)):
+                return declared
+            time.sleep(1)
+        return None if _AGENT_FAILURE in logs else declared
+
+    def remove_container(self, container_id: str) -> None:
+        self._output("stop", container_id)
+        self._output("rm", container_id)
+
+    def running_containers(self, cwd: Path) -> dict[str, str]:
+        project = f"label=com.docker.compose.project={self.project_name(cwd)}"
+        fields = '{{.Label "com.docker.compose.service"}} {{.ID}}'
+        listed = self._output("ps", "--filter", project, "--format", fields)
+        return dict(line.split() for line in listed.splitlines())
+
+    def _output(self, *args: str, merge: bool = False) -> str:
+        proc = subprocess.run(
+            [self.binary, *args],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT if merge else subprocess.PIPE,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+        if proc.returncode != 0:
+            raise DockerError(
+                f"docker {args[0]} failed: {(proc.stderr or proc.stdout).strip()}"
+            )
+        return proc.stdout
 
     def compose(
         self,

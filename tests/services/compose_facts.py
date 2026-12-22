@@ -74,3 +74,41 @@ def ca_bundle_long_syntax(tmp_path):
 def ca_bundle_absent(tmp_path):
     text = "services:\n  agent:\n    volumes:\n      - ./db.json:/config/config.json\n"
     assert _facts(tmp_path, text).ca_bundle is None
+
+
+def agent_before_26_05(tmp_path):
+    facts = _facts(
+        tmp_path,
+        "services:\n  app:\n    image: portabase/agent:1.20.0\n"
+        "    extra_hosts:\n      - localhost:host-gateway\n",
+    )
+    assert facts.agent_version == "1.20.0"
+    assert facts.host_gateway
+    assert not facts.has_renamed_agent
+
+
+@pytest.mark.parametrize(
+    ("image", "version"),
+    [
+        ("portabase/agent", "latest"),
+        ("portabase/agent:latest", "latest"),
+        ("ghcr.io/portabase/agent:1.29.2", "1.29.2"),
+        ("portabase/agent:1.29.2@sha256:abc", "1.29.2"),
+        ("company/agent:3", "latest"),
+    ],
+)
+def agent_version_comes_from_the_image(tmp_path, image, version):
+    facts = _facts(tmp_path, f"services:\n  agent:\n    image: {image}\n")
+    assert facts.agent_version == version
+    assert facts.has_renamed_agent
+
+
+def an_unrelated_app_service_is_not_an_agent(tmp_path):
+    facts = _facts(
+        tmp_path,
+        "services:\n  app:\n    image: company/app:2\n"
+        "    extra_hosts:\n      - localhost:host-gateway\n",
+    )
+    assert facts.agent_version == "latest"
+    assert not facts.host_gateway
+    assert not facts.has_renamed_agent
