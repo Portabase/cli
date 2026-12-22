@@ -12,7 +12,11 @@ from engines.base import DbEngine
 from engines.postgresql import RESTORE_MOUNT
 from services import auth_providers as ap
 from services import settings as cfg
-from services.compose_facts import CA_BUNDLE_IN_CONTAINER, ComposeFacts
+from services.compose_facts import (
+    CA_BUNDLE_IN_CONTAINER,
+    DEFAULT_AGENT_VERSION,
+    ComposeFacts,
+)
 from services.envfile import EnvFile
 
 ProjectKind = Literal["agent", "dashboard"]
@@ -69,12 +73,24 @@ def spec_from_entry(entry: dict[str, Any], env: EnvFile) -> DatabaseSpec:
     )
 
 
+ENV_BEFORE_26_05 = {"TZ": "Europe/Paris", "POLLING": "5", "LOG_LEVEL": "info"}
+
+
+def complete_agent_env(env: EnvFile) -> bool:
+    missing = {
+        key: value for key, value in ENV_BEFORE_26_05.items() if not env.get(key)
+    }
+    env.merge(missing)
+    return bool(missing)
+
+
 @dataclass
 class AgentProject:
     path: Path
     env: EnvFile
     databases: list[DatabaseSpec] = field(default_factory=list)
     host_gateway: bool = False
+    agent_version: str = DEFAULT_AGENT_VERSION
 
     @classmethod
     def load(cls, path: Path) -> AgentProject:
@@ -86,6 +102,7 @@ class AgentProject:
                 hint=f"Expected {ENV_FILE} and {DATABASES_FILE}.",
             )
         env = EnvFile.load(env_path)
+        complete_agent_env(env)
         try:
             data = json.loads(db_path.read_text(encoding="utf-8"))
         except (OSError, ValueError) as error:
@@ -95,7 +112,7 @@ class AgentProject:
             spec_from_entry(entry, env) for entry in entries if isinstance(entry, dict)
         ]
         facts = ComposeFacts(path / COMPOSE_FILE)
-        project = cls(path, env, databases, facts.host_gateway)
+        project = cls(path, env, databases, facts.host_gateway, facts.agent_version)
         project._ca_bundle = facts.ca_bundle
         project.validate()
         return project

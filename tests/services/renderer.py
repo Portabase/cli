@@ -58,6 +58,14 @@ def agent_without_databases(agent, renderer):
     assert result.databases == []
 
 
+def agent_mounts_the_databases_where_it_reads_them(agent, renderer):
+    agent.env.set("DATA_PATH", "/data")
+    service = _parse(renderer.render_agent(agent))["services"]["agent"]
+    assert service["volumes"] == ["./databases.json:${DATA_PATH}/config.json"]
+    inline = _parse(renderer.render_agent(agent, inline=True))["services"]["agent"]
+    assert inline["volumes"] == ["./databases.json:/data/config.json"]
+
+
 def agent_inline(agent, renderer):
     result = renderer.render_agent(agent, inline=True)
     assert _parse(result)["services"] == {"agent": agent_service(inline=True)}

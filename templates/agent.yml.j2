@@ -1,9 +1,9 @@
 services:
   agent:
     restart: unless-stopped
-    image: portabase/agent:latest
+    image: portabase/agent:{{ agent_version }}
     volumes:
-      - ./databases.json:/config/config.json
+      - ./databases.json:{{ config_dir }}/config.json
 {%- for m in mounts %}
       - {{ m.host }}:{{ m.container }}
 {%- endfor %}

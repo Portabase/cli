@@ -18,6 +18,7 @@ from core.utils import escape_yaml_double_quoted
 from engines import EngineRegistry
 from services.compose_facts import (
     CA_BUNDLE_IN_CONTAINER,
+    CONFIG_DIR,
     GENERATED_MARKER,
     ComposeFacts,
 )
@@ -122,6 +123,10 @@ class ComposeRenderer:
     ) -> RenderResult:
         env = project.env
         ctx = {
+            "agent_version": project.agent_version,
+            "config_dir": _var(env, "DATA_PATH", inline)
+            if env.get("DATA_PATH")
+            else CONFIG_DIR,
             "host_gateway": project.host_gateway,
             "docker_socket": project.needs_docker_socket,
             "mounts": [
