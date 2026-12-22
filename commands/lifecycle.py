@@ -130,8 +130,22 @@ class RestartCommand(_UpCommand):
     def converge(self, path: Path, former: FormerAgent | None, *, check: bool) -> None:
         # `compose restart` neither creates services added since the last
         # start nor rereads env_file; `up -d` converges first.
+        before = self.docker.running_containers(path)
         super().converge(path, former, check=check)
-        self.docker.compose(path, ["restart"])
+        after = self.docker.running_containers(path)
+        if before == after:
+            self.docker.compose(path, ["restart"])
+            return
+        facts = ComposeFacts(path / COMPOSE_FILE)
+        unchanged = [
+            service
+            for service in ("agent", "portabase")
+            if facts.has_service(service)
+            and service in before
+            and before[service] == after.get(service)
+        ]
+        if unchanged:
+            self.docker.compose(path, ["restart", *unchanged])
 
 
 class LogsCommand(Command):

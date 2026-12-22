@@ -185,3 +185,57 @@ def rewriting_the_compose_file_keeps_localhost_and_the_version(deployed, rendere
     service = _compose(deployed)["agent"]
     assert service["image"] == "portabase/agent:1.20.0"
     assert service["extra_hosts"] == ["localhost:host-gateway"]
+
+
+DASHBOARD = ["db", "portabase"]
+
+
+@pytest.mark.parametrize(
+    ("services", "before", "after", "restarted"),
+    [
+        (DASHBOARD, {"db": "d1", "portabase": "p1"}, None, [["restart"]]),
+        (
+            DASHBOARD,
+            {"db": "d1", "portabase": "p1"},
+            {"db": "d1", "portabase": "p2"},
+            [],
+        ),
+        (
+            DASHBOARD,
+            {"db": "d1", "portabase": "p1"},
+            {"db": "d2", "portabase": "p1"},
+            [["restart", "portabase"]],
+        ),
+        (
+            ["agent", "db-pg"],
+            {"agent": "a1"},
+            {"agent": "a1", "db-pg": "n1"},
+            [["restart", "agent"]],
+        ),
+        (DASHBOARD, {}, {"db": "d1", "portabase": "p1"}, []),
+        (
+            ["agent"],
+            {"agent": "a1", "portabase": "p1"},
+            {"agent": "a2", "portabase": "p1"},
+            [],
+        ),
+    ],
+    ids=[
+        "unchanged",
+        "new-image",
+        "new-database",
+        "added-source",
+        "stopped",
+        "another-folder-with-the-same-name",
+    ],
+)
+def restart_never_restarts_what_was_just_created(
+    deployed, run, services, before, after, restarted
+):
+    docker = _Docker()
+    docker.running, docker.running_after_up = before, after
+    content = {"services": {name: {"image": name} for name in services}}
+    compose = deployed.path / "docker-compose.yml"
+    compose.write_text(yaml.safe_dump(content), encoding="utf-8")
+    calls = run(RestartCommand, deployed.path, docker)
+    assert calls == [["up", "-d"], *restarted]
